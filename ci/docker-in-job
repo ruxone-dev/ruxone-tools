@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Stands in for "docker" inside a job of run-local.py. Containers the job starts
+# get its label, so that none is left behind, and use the proxy if there is one
+# (proxy-entry.sh).
+if [[ ${1-} != run ]]; then exec /usr/local/bin/docker "$@"; fi
+shift
+args=(--label "$CI_LABEL")
+if [[ -n ${CI_HOST_CA-} ]]; then
+    args+=(--network host -v "$CI_HOST_CA:/proxy-ca.crt:ro" -v "$CI_HOST_ENTRY:/proxy-entry.sh:ro" --entrypoint /proxy-entry.sh)
+    # shellcheck disable=SC2154  # run-local.py sets it together with CI_HOST_CA
+    for name in https_proxy HTTPS_PROXY; do args+=(-e "$name=$https_proxy"); done
+    for name in SSL_CERT_FILE CURL_CA_BUNDLE CARGO_HTTP_CAINFO GIT_SSL_CAINFO; do args+=(-e "$name=/proxy-ca.crt"); done
+fi
+exec /usr/local/bin/docker run "${args[@]}" "$@"

@@ -1,0 +1,55 @@
+# Kernel control surface, contract abi 1.0.
+# Read by make-fixture.sh and surface-check.sh. Tab-separated columns:
+#   object   class (/sys/class/<class>), module (/sys/module/<class>), receiver, controller,
+#            battery (power_supply child of a controller), led (LED class child), usb (the receiver's USB device)
+#   attr     file name below the object
+#   mode     octal permission bits
+#   format   abi | tokens | products | line | nonempty | uint | hex4 | fwversion | fwversion4 | sha256 | bool |
+#            range:<min>-<max> | enum:<a>/<b>/... (/ separates values) | write (write-only, not read)
+#   feature  token in features that this attribute belongs to, - for always present
+#   invalid  values separated by ; whose write must fail with EINVAL, - for none
+#   fixture  value written by make-fixture.sh (- for a computed or write-only one)
+class	abi	0444	abi	-	-	1.0
+class	features	0444	tokens	-	-	-
+class	supported_products	0444	products	-	-	02e6 02fe 02f9 091e
+module	version	0444	nonempty	-	-	0.1.0
+module	parameters/idle_timeout	0644	range:0-1440	idle-power-off	1441;-1;x	15
+receiver	state	0444	enum:starting/ready/no-firmware/error	-	-	-
+receiver	state_detail	0444	line	-	-	-
+receiver	channel	0444	uint	-	-	-
+receiver	firmware_name	0444	line	-	-	-
+receiver	firmware_sha256	0444	sha256	-	-	-
+receiver	pairing	0644	range:0-3600	pairing	3601;-1;x	-
+receiver	pairing_ends	0444	uint	pairing	-	-
+receiver	restart	0200	write	-	2;x	-
+controller	state	0444	enum:connecting/authenticating/connected/failed	-	-	-
+controller	authenticated	0444	bool	-	-	-
+controller	vendor_id	0444	hex4	-	-	-
+controller	product_id	0444	hex4	-	-	-
+controller	firmware_version	0444	fwversion	-	-	-
+controller	firmware_version_full	0444	fwversion4	-	-	-
+controller	hardware_version	0444	fwversion4	-	-	-
+controller	serial_state	0444	enum:pending/known/none	serial	-	-
+controller	serial	0400	line	serial	-	-
+controller	chatpad	0644	bool	chatpad	2;-1;x	0
+controller	slot	0444	uint	-	-	-
+controller	connected_since	0444	uint	-	-	-
+controller	paired	0444	bool	pairing	-	-
+controller	battery_type	0444	enum:none/standard/rechargeable/unknown	battery	-	-
+controller	disconnect	0200	write	power-off	2;x	-
+controller	trigger_rumble	0644	bool	trigger-rumble	2;-1;x	0
+controller	rumble_strength	0644	range:0-100	rumble-strength	101;-1;x	100
+controller	test_rumble	0200	write	rumble	2;x	-
+controller	rumble_triggers	0200	write	trigger-rumble	101 0 100;0 101 100;0 0 0;0 0 5001;0 0;x	-
+battery	type	0444	enum:Battery	battery	-	Battery
+battery	scope	0444	enum:Device	battery	-	Device
+battery	present	0444	bool	battery	-	-
+battery	capacity_level	0444	enum:Unknown/Critical/Low/Normal/High/Full	battery	-	-
+battery	status	0444	enum:Unknown/Charging/Discharging/Not charging/Full	battery	-	-
+battery	health	0444	nonempty	battery	-	Good
+led	brightness	0644	range:0-47	guide-led	-	20
+led	max_brightness	0444	enum:47	guide-led	-	47
+led	mode	0644	enum:off/solid/fast-blink/slow-blink/charging-blink/ramp	guide-led	blink;x	solid
+usb	idVendor	0444	enum:045e	-	-	045e
+usb	idProduct	0444	hex4	-	-	02fe
+usb	power/wakeup	0644	enum:enabled/disabled	-	-	enabled

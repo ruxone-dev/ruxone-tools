@@ -1,0 +1,12 @@
+[package]
+name = "ruxone-controller-test"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+libc = "0.2.186"
+
+[lints]
+workspace = true

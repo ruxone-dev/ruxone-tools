@@ -1,0 +1,18 @@
+[package]
+name = "ruxone-dev"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+libc = "0.2"
+ruxone-controller = { path = "../../ruxone-us/crates/controller" }
+ruxone-mt76 = { path = "../../ruxone-us/crates/mt76" }
+ruxone-protocol = { path = "../../ruxone-us/crates/protocol" }
+ruxone-session = { path = "../../ruxone-us/crates/session" }
+ruxone-transport-usb = { path = "../../ruxone-us/crates/transport-usb" }
+ruxone-uinput = { path = "../../ruxone-us/crates/uinput" }
+
+[lints]
+workspace = true

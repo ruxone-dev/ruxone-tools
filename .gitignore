@@ -1,0 +1,17 @@
+/target/
+/firmware/*
+!/firmware/digests.txt
+!/firmware/fetch-firmware.sh
+!/firmware/check-copy.sh
+!/firmware/selftest.sh
+/captures/
+*.bin
+*.cab
+*.pcap
+*.pcapng
+*.jsonl
+*.log
+*.tsv
+*.replay
+__pycache__/
+!/surface/surface.tsv

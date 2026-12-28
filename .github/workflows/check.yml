@@ -1,0 +1,139 @@
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Weekly, so a ruxone-us digest change that was not copied here shows up
+  # without a push to this repository.
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ruxone-tools
+          persist-credentials: false
+      # The tools depend on the userspace driver crates by path (../ruxone-us).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/ruxone-us
+          path: ruxone-us
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - working-directory: ruxone-tools
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+          for f in capture/*.py; do python3 -I -m py_compile "$f"; done
+          bash -n capture/export-usb.sh
+      # The evdev layout fixture must match the one ruxone-us generates.
+      - run: cmp ruxone-us/crates/uinput/evdev-layout.txt ruxone-tools/surface/evdev-layout.txt
+      # The protocol fixtures must be the ones ruxone-us generates.
+      - name: Protocol fixtures match ruxone-us
+        run: |
+          set -euo pipefail
+          diff <(cd ruxone-us/crates/fixtures/data && ls -- *.txt) <(cd ruxone-tools/fixtures && ls -- *.txt)
+          for f in ruxone-us/crates/fixtures/data/*.txt; do
+            cmp "$f" "ruxone-tools/fixtures/${f##*/}"
+          done
+
+      # The firmware digests and fetcher are copies of ruxone-us's.
+      - name: Firmware digests match ruxone-us
+        run: |
+          set -euo pipefail
+          cmp ruxone-us/crates/firmware/digests.txt ruxone-tools/firmware/digests.txt
+          cmp ruxone-us/scripts/fetch-firmware.sh ruxone-tools/firmware/fetch-firmware.sh
+
+  kernel-manager:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ruxone-tools
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/ruxone-us
+          path: ruxone-us
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y dbus-daemon libglib2.0-bin libusb-1.0-0-dev
+      - working-directory: ruxone-us
+        run: |
+          cargo fetch --locked
+          python3 scripts/test-kernel-manager.py
+
+  # Needs the other repositories, which it can read only when all are public.
+  same-files:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ruxone-tools
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/ruxone-us
+          path: ruxone-us
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/ruxone
+          path: ruxone
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/ruxone-c
+          path: ruxone-c
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/ruxone-apps
+          path: ruxone-apps
+          persist-credentials: false
+      - run: ruxone-tools/ci/same-files.sh
+
+  # One job, because GitHub bills each started minute of every job.
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: shellcheck -x -S warning firmware/*.sh
+      - run: firmware/selftest.sh
+      - run: shellcheck -x -S warning surface/*.sh
+      - run: surface/selftest.sh
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: shellcheck -x -S warning fixtures/*.sh
+      - run: python3 -I -m py_compile fixtures/export.py
+      - run: fixtures/selftest.sh
+      - run: shellcheck -x -S warning ci/*.sh ci/docker-in-job capture/*.sh scripts/*.sh
+      - run: python3 -I -m py_compile ci/run-local.py
+      - run: scripts/lint-md.sh
+      - name: Check commit subjects
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git log --no-merges --format=%s "$BASE_SHA..$HEAD_SHA" | while IFS= read -r subject; do
+            if [[ ! "$subject" =~ ^(feat|fix|docs|test|refactor|perf|build|ci|chore|style|revert)(\([a-z0-9-]+\))?!?:\ .+ ]]; then
+              echo "Invalid Conventional Commit subject: $subject" >&2
+              exit 1
+            fi
+          done

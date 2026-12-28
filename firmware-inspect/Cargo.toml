@@ -1,0 +1,12 @@
+[package]
+name = "ruxone-firmware-inspect"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ruxone-firmware = { path = "../../ruxone-us/crates/firmware" }
+ruxone-session = { path = "../../ruxone-us/crates/session" }
+
+[lints]
+workspace = true
