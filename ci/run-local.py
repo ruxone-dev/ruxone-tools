@@ -84,9 +84,9 @@ def evaluate(expression, context):
         found = context
         for part in token.split("."):
             # A matrix row may lack a key and a step an output; GitHub gives an empty value too.
-            if part not in found and not token.startswith("matrix.") and ".outputs." not in token:
+            if part not in (found or {}) and not token.startswith("matrix.") and ".outputs." not in token:
                 raise Unsupported(f"unknown value: {token}")
-            found = found.get(part)
+            found = (found or {}).get(part)
         return found
 
     def comparison():
@@ -448,15 +448,13 @@ def work(run, options):
                 result = "interrupted"
             elif any(results[j] is not True for j in needed):
                 result = f"{job.spec['needs']} failed"
-            elif not condition(job.spec.get("if"), job.context):
-                result = None
             else:
                 # Of a matrix job the last value that is not empty counts, as on GitHub.
                 outputs = {}
                 for other in needed:
                     outputs.update({k: v for k, v in other.outputs.items() if v})
                 job.context["needs"] = {job.spec.get("needs"): {"outputs": outputs}}
-                result = job.execute()
+                result = job.execute() if condition(job.spec.get("if"), job.context) else None
         except Exception as error:  # reported as this job's failure
             result = f"{type(error).__name__}: {error}"
         with lock:
