@@ -79,14 +79,14 @@ def evaluate(expression, context):
             return inner
         if token[0] == "'":
             return token[1:-1].replace("''", "'")
-        if not re.match(r"(github|matrix|runner|secrets)\.", token):
+        if not re.match(r"(github|matrix|runner|secrets|steps|needs)\.", token):
             raise Unsupported(f"expression: {expression}")
         found = context
         for part in token.split("."):
-            # A matrix row may lack a key; GitHub gives an empty value too.
-            if part not in found and not token.startswith("matrix."):
+            # A matrix row may lack a key and a step an output; GitHub gives an empty value too.
+            if part not in (found or {}) and not token.startswith("matrix.") and ".outputs." not in token:
                 raise Unsupported(f"unknown value: {token}")
-            found = found.get(part)
+            found = (found or {}).get(part)
         return found
 
     def comparison():
@@ -139,8 +139,8 @@ def condition(text, context):
 
 
 KNOWN_WORKFLOW = {"name", True, "permissions", "jobs"}  # YAML reads the key "on" as true
-KNOWN_JOB = {"name", "if", "needs", "runs-on", "env", "permissions", "timeout-minutes", "strategy", "steps"}
-KNOWN_STEP = {"name", "if", "uses", "with", "run", "env", "working-directory"}
+KNOWN_JOB = {"name", "if", "needs", "runs-on", "env", "permissions", "timeout-minutes", "strategy", "outputs", "steps"}
+KNOWN_STEP = {"name", "id", "if", "uses", "with", "run", "env", "working-directory"}
 # What a checkout does not need here is allowed, but has no effect.
 KNOWN_WITH = {
     "actions/checkout": {"repository", "ref", "path", "fetch-depth", "ssh-key", "persist-credentials"},
@@ -158,7 +158,8 @@ def remove_containers(label):
 class Job:
     def __init__(self, run, workflow, key, spec, matrix):
         self.run, self.workflow, self.key, self.spec, self.matrix = run, workflow, key, spec, matrix
-        self.context = {**run.context, "matrix": matrix}
+        self.context = {**run.context, "matrix": matrix, "steps": {}, "needs": {}}
+        self.outputs = {}
         name = fill(spec.get("name", key), self.context)
         self.name = f"{workflow}/{name}"
         slug = re.sub(r"[^\w.-]+", "-", self.name)
@@ -206,17 +207,22 @@ class Job:
                     log.flush()
                     if self.run.stopped.is_set():
                         return "interrupted"
+                    self.context["steps"][step.get("id")] = {"outputs": {}}
                     if "uses" in step:
                         self.action(step, workspace, log)
                     elif not self.command(step, container, workspace, log, deadline):
                         return "interrupted" if self.run.stopped.is_set() else title
+                self.outputs = {k: fill(v, self.context) for k, v in self.spec.get("outputs", {}).items()}
                 return "interrupted" if self.run.stopped.is_set() else True
             finally:
                 remove_containers(label)
 
     def command(self, step, container, workspace, log, deadline):
+        given = self.directory / "output"
+        given.write_text("")
+        self.run.own(given)
         environment = {
-            "CI": "true", "GITHUB_WORKSPACE": workspace, "GITHUB_SHA": self.run.head,
+            "CI": "true", "GITHUB_OUTPUT": given, "GITHUB_WORKSPACE": workspace, "GITHUB_SHA": self.run.head,
             "RUNNER_TEMP": self.directory / "temp", "GITHUB_STEP_SUMMARY": self.directory / "summary",
             **{k: fill(v, self.context) for k, v in {**self.spec.get("env", {}), **step.get("env", {})}.items()},
         }
@@ -231,6 +237,10 @@ class Job:
         except subprocess.TimeoutExpired:
             log.write("\nFAIL: the time limit is over\n")
             return False
+        lines = given.read_text().splitlines()
+        if any("<<" in line.split("=")[0] for line in lines):
+            raise Unsupported(f"{self.name}: an output of several lines")
+        self.context["steps"][step.get("id")]["outputs"] = dict(line.split("=", 1) for line in lines if line)
         return done.returncode == 0
 
     def action(self, step, workspace, log):
@@ -438,10 +448,13 @@ def work(run, options):
                 result = "interrupted"
             elif any(results[j] is not True for j in needed):
                 result = f"{job.spec['needs']} failed"
-            elif not condition(job.spec.get("if"), job.context):
-                result = None
             else:
-                result = job.execute()
+                # Of a matrix job the last value that is not empty counts, as on GitHub.
+                outputs = {}
+                for other in needed:
+                    outputs.update({k: v for k, v in other.outputs.items() if v})
+                job.context["needs"] = {job.spec.get("needs"): {"outputs": outputs}}
+                result = job.execute() if condition(job.spec.get("if"), job.context) else None
         except Exception as error:  # reported as this job's failure
             result = f"{type(error).__name__}: {error}"
         with lock:
