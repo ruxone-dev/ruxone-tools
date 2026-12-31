@@ -25,7 +25,7 @@ same() {
 for file in .markdownlint-cli2.yaml .prettierrc.yaml scripts/lint-md.sh; do
     same "$file" ruxone-us ruxone ruxone-c ruxone-apps ruxone-tools
 done
-for file in cliff.toml scripts/release.py .github/workflows/prepare-release.yml; do
+for file in cliff.toml scripts/release.py scripts/registries.sh packaging/build-service.sh .github/workflows/prepare-release.yml; do
     same "$file" ruxone-us ruxone ruxone-c ruxone-apps
 done
 same scripts/firmware-terms.sh ruxone-us ruxone ruxone-c
